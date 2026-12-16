@@ -97,7 +97,7 @@ def main() -> int:
     project = Path(args.project_dir).expanduser().resolve()
     out_dir = project / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
-    tl = json.loads((project / "src" / "timeline.json").read_text(encoding="utf-8"))
+    tl = json.loads((project / "src" / "timeline.json").read_text(encoding="utf-8-sig"))
     fps = tl["fps"]
     total_sec = tl["totalFrames"] / fps
 
