@@ -1,32 +1,27 @@
 {
   "fps": 30,
-  "width": 1920,
-  "height": 1080,
+  "width": 1080,
+  "height": 1920,
   "totalFrames": 180,
   "meta": {
-    "title": "人生副本 · 示例模板",
-    "subtitle": "你的每一次选择，都在改写主线剧情",
-    "difficulty": "S级 · 破局副本",
-    "seal": "人生副本",
-    "closingLine": "这一局，换你来主导",
-    "settlementTags": ["觉醒 +100", "破局 +50", "新主线已解锁"],
-    "accentColor": "#F5B942"
+    "title": "人生副本示例",
+    "stylePreset": "中国网络科普动画风格，赛璐璐着色，粗黑描边，2D平面动画分镜风格",
+    "introTemplate": "none",
+    "introDurationFrames": 0,
+    "accentColor": "#FFD666"
   },
   "scenes": [
     {
-      "key": "scene1",
-      "chapter": "STAGE 01 · 副本开启",
-      "objective": "主线任务：识别隐藏的命运转折点",
-      "text": "如果把人生看作一场高难度副本，你现在正站在最关键的分岔路口。",
-      "caption": "如果把人生看作一场高难度副本，你现在正站在最关键的分岔路口。",
-      "audioFile": "audio/scene1.mp3",
+      "id": 1,
+      "key": "shot_001",
+      "punch": "人生副本开局",
+      "voiceover": "带你体验100种人生副本。今天我们要体验的是示例主题。",
+      "audioFile": "audio/shot_001.mp3",
       "mediaFile": "",
-      "mediaType": "none",
       "startFrame": 0,
       "durationFrames": 180,
       "audioDurationSec": 5.5,
-      "transitionIn": "none",
-      "highlightWords": ["高难度副本", "分岔路口"]
+      "transitionIn": "none"
     }
   ],
   "subtitles": [
@@ -36,8 +31,7 @@
       "endFrame": 88,
       "startSec": 0.0,
       "endSec": 2.93,
-      "text": "如果把人生看作一场高难度副本，",
-      "highlights": ["高难度副本"]
+      "text": "带你体验100种人生副本。"
     },
     {
       "index": 2,
@@ -45,8 +39,7 @@
       "endFrame": 165,
       "startSec": 2.93,
       "endSec": 5.5,
-      "text": "你现在正站在最关键的分岔路口。",
-      "highlights": ["分岔路口"]
+      "text": "今天我们要体验的是示例主题。"
     }
   ]
 }

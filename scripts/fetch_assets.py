@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Multi-source fallback media fetcher for Life-Instance scenes.
+"""Image-only storyboard asset fetcher/generator for Life-Instance Video Studio.
 
-Supports three modes when Google Flow MCP is unavailable or skipped:
-  1. --mode stock  : Auto-download royalty-free HD videos/images (Pexels -> Pixabay -> Wikimedia Commons zero-key)
-  2. --mode api    : Generate images via user's own API (OpenAI-compatible / Google Gemini Imagen / custom JSON API)
-  3. --mode local  : Auto-bind existing local media files in public/media/ (or --local-dir) to scenes
+Supports fallback modes when Google Flow MCP (Nano Banana 3 free image generation) is not used:
+  1. --mode stock  : Auto-download royalty-free HD images (Pexels -> Pixabay -> Wikimedia Commons zero-key)
+  2. --mode api    : Generate storyboard images via user's own API (OpenAI-compatible / Gemini Imagen / custom JSON API)
+                     Automatically prepends prompts/image_style.md (极简大白脸风格锚定词) to every shot!
+  3. --mode local  : Auto-bind existing local images in public/media/ (or --local-dir) to shots
+
+Supports --shot-ids "1,3,5" for single/selected shot redraw (单张重抽) and automatic retries!
 """
 
 import argparse
@@ -13,19 +16,18 @@ import json
 import os
 import re
 import shutil
-import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
 
 
-USER_AGENT = "LifeInstanceVideoStudio/1.0 (+https://github.com/2313623432/life-instance-video-studio-skill)"
-MEDIA_EXTS = (".mp4", ".mov", ".webm", ".jpg", ".jpeg", ".png", ".webp")
-VIDEO_EXTS = (".mp4", ".mov", ".webm", ".mkv")
+USER_AGENT = "LifeInstanceVideoStudio/2.0 (+https://github.com/2313623432/life-instance-video-studio-skill)"
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 
-def http_json(url: str, headers: dict[str, str] | None = None, payload: dict | None = None, timeout: int = 60) -> Any:
+def http_json(url: str, headers: dict[str, str] | None = None, payload: dict | None = None, timeout: int = 90) -> Any:
     hdrs = {"User-Agent": USER_AGENT}
     if headers:
         hdrs.update(headers)
@@ -63,24 +65,17 @@ def get_nested(obj: Any, dotted_path: str) -> Any:
     return cur
 
 
-# ---------------- STOCK MODE (Pexels / Pixabay / Wikimedia Commons) ----------------
+def load_image_style_anchor() -> str:
+    style_path = Path(__file__).resolve().parent.parent / "prompts" / "image_style.md"
+    if style_path.exists():
+        return style_path.read_text(encoding="utf-8").strip()
+    return ""
 
-def fetch_pexels(query: str, out_base: Path, orientation: str, api_key: str) -> Path | None:
+
+# ---------------- STOCK IMAGE MODE (Pexels / Pixabay / Wikimedia Commons) ----------------
+
+def fetch_pexels_photo(query: str, out_base: Path, orientation: str, api_key: str) -> Path | None:
     q = urllib.parse.quote(query)
-    # Try HD video first
-    v_url = f"https://api.pexels.com/videos/search?query={q}&orientation={orientation}&per_page=5"
-    try:
-        data = http_json(v_url, headers={"Authorization": api_key})
-        videos = data.get("videos") or []
-        for v in videos:
-            files = sorted(v.get("video_files") or [], key=lambda x: x.get("width", 0), reverse=True)
-            for vf in files:
-                if vf.get("file_type") == "video/mp4" and vf.get("width", 0) >= 720:
-                    return download_file(vf["link"], out_base.with_suffix(".mp4"))
-    except Exception as exc:
-        print(f"  [Pexels video] {exc}", flush=True)
-
-    # Fallback to photo
     p_url = f"https://api.pexels.com/v1/search?query={q}&orientation={orientation}&per_page=5"
     try:
         data = http_json(p_url, headers={"Authorization": api_key})
@@ -91,24 +86,12 @@ def fetch_pexels(query: str, out_base: Path, orientation: str, api_key: str) -> 
             if link:
                 return download_file(link, out_base.with_suffix(".jpg"))
     except Exception as exc:
-        print(f"  [Pexels photo] {exc}", flush=True)
+        print(f"  [Pexels] {exc}", flush=True)
     return None
 
 
-def fetch_pixabay(query: str, out_base: Path, orientation: str, api_key: str) -> Path | None:
+def fetch_pixabay_photo(query: str, out_base: Path, orientation: str, api_key: str) -> Path | None:
     q = urllib.parse.quote(query)
-    v_url = f"https://pixabay.com/api/videos/?key={api_key}&q={q}&per_page=5"
-    try:
-        data = http_json(v_url)
-        hits = data.get("hits") or []
-        for h in hits:
-            vids = h.get("videos") or {}
-            chosen = vids.get("large") or vids.get("medium")
-            if chosen and chosen.get("url"):
-                return download_file(chosen["url"], out_base.with_suffix(".mp4"))
-    except Exception as exc:
-        print(f"  [Pixabay video] {exc}", flush=True)
-
     p_orient = "vertical" if orientation == "portrait" else "horizontal"
     p_url = f"https://pixabay.com/api/?key={api_key}&q={q}&orientation={p_orient}&image_type=photo&per_page=5"
     try:
@@ -119,12 +102,11 @@ def fetch_pixabay(query: str, out_base: Path, orientation: str, api_key: str) ->
             if link:
                 return download_file(link, out_base.with_suffix(".jpg"))
     except Exception as exc:
-        print(f"  [Pixabay photo] {exc}", flush=True)
+        print(f"  [Pixabay] {exc}", flush=True)
     return None
 
 
-def fetch_wikimedia(query: str, out_base: Path) -> Path | None:
-    """Zero-key fallback: searches Wikimedia Commons for high-res photography."""
+def fetch_wikimedia_photo(query: str, out_base: Path) -> Path | None:
     q = urllib.parse.quote(query)
     url = (
         "https://commons.wikimedia.org/w/api.php?"
@@ -153,32 +135,24 @@ def fetch_wikimedia(query: str, out_base: Path) -> Path | None:
     return None
 
 
-def fetch_stock_scene(query: str, out_base: Path, orientation: str) -> Path | None:
+def fetch_stock_image(query: str, out_base: Path, orientation: str) -> Path | None:
     pexels_key = os.environ.get("PEXELS_API_KEY", "").strip()
     pixabay_key = os.environ.get("PIXABAY_API_KEY", "").strip()
-
     if pexels_key:
-        res = fetch_pexels(query, out_base, orientation, pexels_key)
+        res = fetch_pexels_photo(query, out_base, orientation, pexels_key)
         if res:
             return res
     if pixabay_key:
-        res = fetch_pixabay(query, out_base, orientation, pixabay_key)
+        res = fetch_pixabay_photo(query, out_base, orientation, pixabay_key)
         if res:
             return res
-
-    # Zero-key fallback: shorten prompt to clean keywords if needed
     clean_q = re.sub(r"[^a-zA-Z0-9\s]", " ", query)
-    words = [w for w in clean_q.split() if len(w) > 2][:5]
-    short_q = " ".join(words) or "cinematic city night"
-    res = fetch_wikimedia(short_q, out_base)
-    if res:
-        return res
-    if len(words) > 2:
-        return fetch_wikimedia(" ".join(words[:2]), out_base)
-    return None
+    words = [w for w in clean_q.split() if len(w) > 2][:4]
+    short_q = " ".join(words) or "modern city office night"
+    return fetch_wikimedia_photo(short_q, out_base)
 
 
-# ---------------- OWN API MODE (OpenAI / Gemini / Custom) ----------------
+# ---------------- OWN IMAGE API MODE (OpenAI / Gemini / Custom) ----------------
 
 def generate_openai_image(prompt: str, out_base: Path, cfg: dict, aspect: str) -> Path:
     api_key = os.environ.get(cfg.get("api_key_env", "OPENAI_API_KEY"), "").strip()
@@ -186,9 +160,12 @@ def generate_openai_image(prompt: str, out_base: Path, cfg: dict, aspect: str) -
         raise RuntimeError(f"Missing environment variable: {cfg.get('api_key_env', 'OPENAI_API_KEY')}")
     base_url = (os.environ.get("OPENAI_BASE_URL") or cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
     model = cfg.get("model", "gpt-image-1")
-    default_size = "1024x1536" if aspect == "9:16" else "1536x1024"
-    if model == "dall-e-3":
-        default_size = "1024x1792" if aspect == "9:16" else "1792x1024"
+    if aspect == "16:9":
+        default_size = "1792x1024" if model == "dall-e-3" else "1536x1024"
+    elif aspect == "1:1":
+        default_size = "1024x1024"
+    else:
+        default_size = "1024x1792" if model == "dall-e-3" else "1024x1536"
     size = cfg.get("size", default_size)
 
     payload: dict[str, Any] = {"model": model, "prompt": prompt, "size": size, "n": 1}
@@ -244,33 +221,39 @@ def generate_custom_api(prompt: str, out_base: Path, cfg: dict, aspect: str) -> 
 
     url_val = get_nested(data, cfg.get("response_url_field", "data.0.url"))
     if url_val:
-        ext = ".mp4" if ".mp4" in str(url_val).lower() else ".png"
-        return download_file(str(url_val), out_base.with_suffix(ext))
+        return download_file(str(url_val), out_base.with_suffix(".png"))
 
-    raise RuntimeError(f"Could not extract media URL or base64 from custom API response: {data}")
+    raise RuntimeError(f"Could not extract image URL or base64 from custom API response: {data}")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Fetch or generate media assets for Life-Instance scenes.")
+    parser = argparse.ArgumentParser(description="Fetch or generate storyboard images for Life-Instance shots.")
     parser.add_argument("--project-dir", required=True, help="Remotion project directory.")
-    parser.add_argument("--script-json", required=True, help="Path to script.json.")
-    parser.add_argument("--mode", choices=["stock", "api", "local"], required=True, help="Asset acquisition mode.")
+    parser.add_argument("--story-json", required=True, help="Path to story.json.")
+    parser.add_argument("--mode", choices=["stock", "api", "local"], required=True, help="Image acquisition mode.")
     parser.add_argument("--provider", choices=["openai", "gemini", "custom"], default="openai", help="API provider for --mode api.")
     parser.add_argument("--api-config", help="Optional JSON config file for --mode api.")
-    parser.add_argument("--local-dir", help="Optional directory containing local media files for --mode local.")
-    parser.add_argument("--overwrite", action="store_true", help="Re-fetch even if scene media already exists.")
+    parser.add_argument("--local-dir", help="Optional local image directory for --mode local.")
+    parser.add_argument("--shot-ids", help="Optional comma-separated shot IDs to redraw (e.g. '2,5').")
+    parser.add_argument("--retries", type=int, default=2, help="Auto retries per failed shot.")
+    parser.add_argument("--overwrite", action="store_true", help="Re-generate even if image already exists.")
     args = parser.parse_args()
 
     project = Path(args.project_dir).expanduser().resolve()
     media_dir = project / "public" / "media"
     media_dir.mkdir(parents=True, exist_ok=True)
 
-    script_path = Path(args.script_json).expanduser().resolve()
-    script_data = json.loads(script_path.read_text(encoding="utf-8"))
-    scenes = script_data["scenes"] if isinstance(script_data, dict) else script_data
-    aspect = script_data.get("aspect_ratio", "16:9") if isinstance(script_data, dict) else "16:9"
-    orientation = "portrait" if aspect == "9:16" else "landscape"
+    story_path = Path(args.story_json).expanduser().resolve()
+    story_data = json.loads(story_path.read_text(encoding="utf-8"))
+    shots = story_data.get("shots") or story_data.get("scenes") or []
+    aspect = story_data.get("aspect_ratio", "9:16")
+    orientation = "landscape" if aspect == "16:9" else "portrait"
 
+    target_ids: set[int] | None = None
+    if args.shot_ids:
+        target_ids = {int(x.strip()) for x in args.shot_ids.split(",") if x.strip()}
+
+    style_anchor = load_image_style_anchor()
     api_cfg_all: dict = {}
     if args.api_config:
         api_cfg_all = json.loads(Path(args.api_config).read_text(encoding="utf-8"))
@@ -279,51 +262,59 @@ def main() -> int:
     local_files: list[Path] = []
     if args.mode == "local":
         src_dir = Path(args.local_dir).expanduser().resolve() if args.local_dir else media_dir
-        local_files = sorted([p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTS])
+        local_files = sorted([p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS])
 
-    for i, sc in enumerate(scenes, 1):
-        key = sc.get("key") or f"scene{i}"
+    for i, sh in enumerate(shots, 1):
+        sid = int(sh.get("id", i))
+        if target_ids is not None and sid not in target_ids:
+            continue
+        key = sh.get("key") or f"shot_{sid:03d}"
         out_base = media_dir / key
 
-        # Check existing
-        existing = next((p for p in media_dir.glob(f"{key}.*") if p.suffix.lower() in MEDIA_EXTS), None)
-        if existing and not args.overwrite:
-            sc["mediaFile"] = f"media/{existing.name}"
-            sc["mediaType"] = "video" if existing.suffix.lower() in VIDEO_EXTS else "image"
-            print(f"[{key}] Using existing asset: {existing.name}", flush=True)
+        existing = next((p for p in media_dir.glob(f"{key}.*") if p.suffix.lower() in IMAGE_EXTS), None)
+        if existing and not args.overwrite and target_ids is None:
+            sh["mediaFile"] = f"media/{existing.name}"
+            print(f"[{key}] Using existing image: {existing.name}", flush=True)
             continue
 
         result: Path | None = None
-        if args.mode == "local":
-            if i - 1 < len(local_files):
-                src = local_files[i - 1]
-                dst = out_base.with_suffix(src.suffix.lower())
-                if src.resolve() != dst.resolve():
-                    shutil.copy2(src, dst)
-                result = dst
-        elif args.mode == "stock":
-            query = sc.get("stock_query") or sc.get("prompt") or sc.get("text") or "cinematic atmosphere"
-            print(f"[{key}] Searching stock media: {query[:60]}...", flush=True)
-            result = fetch_stock_scene(query, out_base, orientation)
-        elif args.mode == "api":
-            prompt = sc.get("prompt") or sc.get("text")
-            print(f"[{key}] Generating via {args.provider} API...", flush=True)
-            if args.provider == "openai":
-                result = generate_openai_image(prompt, out_base, provider_cfg, aspect)
-            elif args.provider == "gemini":
-                result = generate_gemini_imagen(prompt, out_base, provider_cfg, aspect)
-            elif args.provider == "custom":
-                result = generate_custom_api(prompt, out_base, provider_cfg, aspect)
+        for attempt in range(args.retries + 1):
+            try:
+                if args.mode == "local":
+                    if i - 1 < len(local_files):
+                        src = local_files[i - 1]
+                        dst = out_base.with_suffix(src.suffix.lower())
+                        if src.resolve() != dst.resolve():
+                            shutil.copy2(src, dst)
+                        result = dst
+                elif args.mode == "stock":
+                    query = sh.get("stock_query") or sh.get("image_prompt") or sh.get("visual") or "modern city scene"
+                    print(f"[{key}] Searching stock image (attempt {attempt + 1})...", flush=True)
+                    result = fetch_stock_image(query, out_base, orientation)
+                elif args.mode == "api":
+                    raw_prompt = sh.get("image_prompt") or sh.get("visual") or sh.get("voiceover")
+                    full_prompt = f"{style_anchor}\n\n当前分镜画面：{raw_prompt}\n严禁出现任何可读文字、Logo或水印。" if style_anchor else raw_prompt
+                    print(f"[{key}] Generating image via {args.provider} API (attempt {attempt + 1})...", flush=True)
+                    if args.provider == "openai":
+                        result = generate_openai_image(full_prompt, out_base, provider_cfg, aspect)
+                    elif args.provider == "gemini":
+                        result = generate_gemini_imagen(full_prompt, out_base, provider_cfg, aspect)
+                    elif args.provider == "custom":
+                        result = generate_custom_api(full_prompt, out_base, provider_cfg, aspect)
+                if result and result.exists():
+                    break
+            except Exception as exc:
+                print(f"[{key}] Attempt {attempt + 1} failed: {exc}", flush=True)
+                time.sleep(1.5)
 
         if result and result.exists():
-            sc["mediaFile"] = f"media/{result.name}"
-            sc["mediaType"] = "video" if result.suffix.lower() in VIDEO_EXTS else "image"
-            print(f"[{key}] Saved -> {sc['mediaFile']} ({sc['mediaType']})", flush=True)
+            sh["mediaFile"] = f"media/{result.name}"
+            print(f"[{key}] Saved -> {sh['mediaFile']}", flush=True)
         else:
-            print(f"[{key}] WARNING: No asset acquired; scene will use fallback dark cinema background.", flush=True)
+            print(f"[{key}] WARNING: Image acquisition failed.", flush=True)
 
-    script_path.write_text(json.dumps(script_data, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Updated {script_path} with media paths.")
+    story_path.write_text(json.dumps(story_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"Updated {story_path} with image paths.")
     return 0
 
 
