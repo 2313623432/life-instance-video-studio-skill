@@ -195,7 +195,7 @@ def main() -> int:
     parser.add_argument("--story-json", required=True, help="Path to story.json (mobixiong/rensheng-fuben schema).")
     parser.add_argument("--out-srt", required=True, help="Output .srt subtitle path.")
     parser.add_argument("--voice", default="zh-CN-YunxiNeural", help="edge-tts voice name.")
-    parser.add_argument("--rate", default="+6%", help="Base speaking rate (e.g. +0%, +6%, +12%).")
+    parser.add_argument("--rate", default="+6%", help="Base speaking rate (e.g. +0%%, +6%%, +12%%).")
     parser.add_argument("--max-seconds", type=float, default=0.0, help="Optional hard duration cap (0 = natural pace).")
     parser.add_argument("--pad", type=float, default=0.18, help="Pause between shots in seconds.")
     parser.add_argument("--fps", type=int, default=30, help="Timeline FPS (default 30).")
