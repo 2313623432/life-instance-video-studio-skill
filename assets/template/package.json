@@ -1,0 +1,21 @@
+{
+  "name": "life-instance-video",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "compositions": "remotion compositions src/index.ts",
+    "still": "remotion still src/index.ts LifeInstanceMain",
+    "render:subtitled": "remotion render src/index.ts LifeInstanceMain out/subtitled_muted.mp4 --codec=h264 --pixel-format=yuv420p --muted --props='{\"showSubtitles\":true}'",
+    "render:clean": "remotion render src/index.ts LifeInstanceMain out/clean_muted.mp4 --codec=h264 --pixel-format=yuv420p --muted --props='{\"showSubtitles\":false}'"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.1",
+    "typescript": "^5.6.0"
+  }
+}

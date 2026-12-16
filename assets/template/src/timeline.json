@@ -1,0 +1,52 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalFrames": 180,
+  "meta": {
+    "title": "人生副本 · 示例模板",
+    "subtitle": "你的每一次选择，都在改写主线剧情",
+    "difficulty": "S级 · 破局副本",
+    "seal": "人生副本",
+    "closingLine": "这一局，换你来主导",
+    "settlementTags": ["觉醒 +100", "破局 +50", "新主线已解锁"],
+    "accentColor": "#F5B942"
+  },
+  "scenes": [
+    {
+      "key": "scene1",
+      "chapter": "STAGE 01 · 副本开启",
+      "objective": "主线任务：识别隐藏的命运转折点",
+      "text": "如果把人生看作一场高难度副本，你现在正站在最关键的分岔路口。",
+      "caption": "如果把人生看作一场高难度副本，你现在正站在最关键的分岔路口。",
+      "audioFile": "audio/scene1.mp3",
+      "mediaFile": "",
+      "mediaType": "none",
+      "startFrame": 0,
+      "durationFrames": 180,
+      "audioDurationSec": 5.5,
+      "transitionIn": "none",
+      "highlightWords": ["高难度副本", "分岔路口"]
+    }
+  ],
+  "subtitles": [
+    {
+      "index": 1,
+      "startFrame": 0,
+      "endFrame": 88,
+      "startSec": 0.0,
+      "endSec": 2.93,
+      "text": "如果把人生看作一场高难度副本，",
+      "highlights": ["高难度副本"]
+    },
+    {
+      "index": 2,
+      "startFrame": 88,
+      "endFrame": 165,
+      "startSec": 2.93,
+      "endSec": 5.5,
+      "text": "你现在正站在最关键的分岔路口。",
+      "highlights": ["分岔路口"]
+    }
+  ]
+}
